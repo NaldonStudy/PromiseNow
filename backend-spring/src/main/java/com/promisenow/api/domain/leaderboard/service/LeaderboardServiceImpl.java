@@ -67,10 +67,11 @@ public class LeaderboardServiceImpl implements LeaderboardService {
         }
 
         // 진행률 계산
-        double progress = totalDistance > 0 ? ((totalDistance - distanceLeft) / totalDistance) * 100.0 : 0.0;
+        double movingProgress = totalDistance > 0 ? ((totalDistance - distanceLeft) / totalDistance) * 100.0 : 0.0;
 
         // 도착 여부 확인 (목표 지점 200m 이내)
         boolean arrived = distanceLeft <= 0.2; // 200m
+        double progress = arrived ? 100.0 : movingProgress;
 
         // 새로운 위치 정보 생성
         UserPositionDto newPosition = UserPositionDto.builder()

@@ -80,6 +80,20 @@ class LeaderboardServiceImplTest {
         assertThat(rankedIds(20)).containsExactly(12L, 11L);
     }
 
+    @Test
+    @DisplayName("도착하면 200m 안의 어디에 있든 진행률이 100이 된다")
+    void setsProgressTo100OnArrival() {
+        move(11, 0.01, 0.0017); // 거리로 계산하면 83%
+        update(12, 0.001);      // 첫 위치가 이미 도착 반경 안이라 거리로 계산하면 0%
+        move(13, START_LNG, 0.05);
+
+        assertThat(service.getLeaderboard(ROOM_ID, 0, 0, 20))
+                .filteredOn(PositionResponseDto::isArrived)
+                .hasSize(2)
+                .extracting(PositionResponseDto::getProgress)
+                .containsOnly(100.0);
+    }
+
     private void move(long roomUserId, double startLng, double currentLng) {
         update(roomUserId, startLng);
         update(roomUserId, currentLng);
