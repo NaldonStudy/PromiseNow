@@ -6,6 +6,7 @@ import com.promisenow.api.domain.leaderboard.repository.LeaderboardKeys;
 import com.promisenow.api.domain.leaderboard.service.LeaderboardService;
 import com.promisenow.api.domain.room.entity.Room;
 import com.promisenow.api.domain.room.repository.RoomRepository;
+import com.promisenow.api.domain.room.repository.RoomUserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.messaging.handler.annotation.MessageMapping;
@@ -22,6 +23,7 @@ public class LeaderboardWebSocketController {
     private final LeaderboardService leaderboardService;
     private final SimpMessagingTemplate messagingTemplate;
     private final RoomRepository roomRepository;
+    private final RoomUserRepository roomUserRepository;
 
     @MessageMapping("/leaderboard/update")
     public void updateLeaderboard(PositionRequestDto message) {
@@ -36,6 +38,13 @@ public class LeaderboardWebSocketController {
             if (room.getLocationLat() == null || room.getLocationLng() == null) {
                 log.warn("방의 목적지 위치 정보가 설정되지 않음: roomId={}", room.getRoomId());
                 return; // 위치 정보가 없으면 리더보드 업데이트를 건너뜀
+            }
+
+            // 방을 나간 뒤 늦게 도착한 위치로 순위에 다시 들어가지 않게 한다
+            if (!roomUserRepository.existsByRoomUserIdAndRoom_RoomId(message.getRoomUserId(), message.getRoomId())) {
+                log.warn("방 참가자가 아닌 위치 업데이트 무시: roomId={}, roomUserId={}",
+                        message.getRoomId(), message.getRoomUserId());
+                return;
             }
 
             // 리더보드 갱신 (속도 반환값 사용 안 하면 생략 가능)
