@@ -8,6 +8,7 @@ import org.springframework.stereotype.Repository;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -107,6 +108,28 @@ public class RedisLeaderboardRepository implements LeaderboardRepository {
         }
     }
     
+    @Override
+    public void removeUser(String sortedSetKey, String roomUserId) {
+        try {
+            redisTemplate.opsForZSet().remove(sortedSetKey, roomUserId);
+            log.debug("사용자 제거 완료: sortedSetKey={}, roomUserId={}", sortedSetKey, roomUserId);
+        } catch (Exception e) {
+            log.error("사용자 제거 실패: sortedSetKey={}, roomUserId={}, error={}", sortedSetKey, roomUserId, e.getMessage());
+            throw new RuntimeException("사용자 제거 실패", e);
+        }
+    }
+
+    @Override
+    public void deleteKeys(Collection<String> keys) {
+        try {
+            redisTemplate.delete(keys);
+            log.debug("키 삭제 완료: keys={}", keys);
+        } catch (Exception e) {
+            log.error("키 삭제 실패: keys={}, error={}", keys, e.getMessage());
+            throw new RuntimeException("키 삭제 실패", e);
+        }
+    }
+
     @Override
     public Long getLeaderboardSize(String leaderboardKey) {
         try {

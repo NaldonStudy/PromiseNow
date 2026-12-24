@@ -153,6 +153,33 @@ public class LeaderboardServiceImpl implements LeaderboardService {
         return positions;
     }
 
+    @Override
+    public void removeUser(long roomId, long roomUserId) {
+        String member = String.valueOf(roomUserId);
+
+        leaderboardRepository.removeUser(LeaderboardKeys.leaderboard(roomId), member);
+        leaderboardRepository.removeUser(LeaderboardKeys.arrivalOrder(roomId), member);
+        leaderboardRepository.deleteKeys(List.of(
+                LeaderboardKeys.user(roomId, roomUserId), LeaderboardKeys.online(roomId, roomUserId)));
+    }
+
+    @Override
+    public void removeRoom(long roomId) {
+        String leaderboardKey = LeaderboardKeys.leaderboard(roomId);
+        List<String> keys = new ArrayList<>(List.of(leaderboardKey, LeaderboardKeys.arrivalOrder(roomId)));
+
+        Long totalUsers = leaderboardRepository.getLeaderboardSize(leaderboardKey);
+        if (totalUsers != null && totalUsers > 0) {
+            for (String member : leaderboardRepository.getTopUsers(leaderboardKey, totalUsers.intValue())) {
+                long roomUserId = Long.parseLong(member);
+                keys.add(LeaderboardKeys.user(roomId, roomUserId));
+                keys.add(LeaderboardKeys.online(roomId, roomUserId));
+            }
+        }
+
+        leaderboardRepository.deleteKeys(keys);
+    }
+
     // 테스트에서 시각을 정할 수 있게 분리
     long currentTimeMillis() {
         return System.currentTimeMillis();

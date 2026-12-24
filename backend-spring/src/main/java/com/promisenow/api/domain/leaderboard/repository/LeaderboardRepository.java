@@ -1,6 +1,7 @@
 package com.promisenow.api.domain.leaderboard.repository;
 
 import com.promisenow.api.domain.leaderboard.dto.UserPositionDto;
+import java.util.Collection;
 import java.util.List;
 
 public interface LeaderboardRepository {
@@ -39,6 +40,16 @@ public interface LeaderboardRepository {
      * 리더보드 상위 N명 조회 (점수가 높은 순)
      */
     List<String> getTopUsers(String leaderboardKey, int topN);
+
+    /**
+     * 리더보드나 도착 순서에서 사용자 제거
+     */
+    void removeUser(String sortedSetKey, String roomUserId);
+
+    /**
+     * 키 삭제
+     */
+    void deleteKeys(Collection<String> keys);
     
     /**
      * 리더보드 크기 조회

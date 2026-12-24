@@ -127,6 +127,11 @@ public class RoomUserServiceImpl implements RoomUserService {
     public void quitRoom(Long roomId, Long userId) {
         RoomUser roomUser = findRoomUserOrThrow(roomId, userId);
         roomUserRepository.delete(roomUser);
+
+        // 순위에서 제거하고 남은 참가자들에게 알림
+        long roomUserId = roomUser.getRoomUserId();
+        updateRankingAfterCommit(roomUser.getRoom(), "퇴장한 사용자 순위 제거", () ->
+                leaderboardService.removeUser(roomId, roomUserId));
     }
 
     // 방에 들어와있는 사람들의 닉네임과 이미지 확인

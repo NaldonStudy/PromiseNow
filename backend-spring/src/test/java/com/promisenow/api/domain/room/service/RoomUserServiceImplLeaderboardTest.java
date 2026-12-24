@@ -18,17 +18,21 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.messaging.MessageDeliveryException;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.TransactionSystemException;
 
 import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyDouble;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -81,6 +85,62 @@ class RoomUserServiceImplLeaderboardTest {
     }
 
     @Test
+    @DisplayName("방을 나가면 순위에서 빠지고, 남은 참가자에게 바뀐 순위가 전달된다")
+    void removesMemberFromRankingOnQuit() {
+        move(23, 0.02);
+        move(21, 0.01);
+        move(22, 0.05);
+
+        transaction.execute(() -> quit(21));
+
+        assertThat(rankedIds()).containsExactly(23L, 22L);
+        assertThat(broadcastIds()).containsExactly(23L, 22L);
+    }
+
+    @Test
+    @DisplayName("도착한 사용자가 나가면 위치, 온라인 상태, 도착 순서도 지워진다")
+    void deletesStoredDataOnQuit() {
+        move(21, 0.0);
+        assertThat(redisTemplate.hasKey("room:1:arrivalOrder")).isTrue();
+        assertThat(redisTemplate.hasKey("room:1:user:21")).isTrue();
+        assertThat(redisTemplate.hasKey("room:1:user:21:online")).isTrue();
+
+        transaction.execute(() -> quit(21));
+
+        assertThat(redisTemplate.hasKey("room:1:leaderboard")).isFalse();
+        assertThat(redisTemplate.hasKey("room:1:arrivalOrder")).isFalse();
+        assertThat(redisTemplate.hasKey("room:1:user:21")).isFalse();
+        assertThat(redisTemplate.hasKey("room:1:user:21:online")).isFalse();
+    }
+
+    @Test
+    @DisplayName("트랜잭션 밖에서 호출하면 바로 순위에 반영한다")
+    void appliesImmediatelyWithoutTransaction() {
+        move(23, 0.02);
+        move(21, 0.01);
+
+        quit(21);
+
+        assertThat(rankedIds()).containsExactly(23L);
+        assertThat(broadcastIds()).containsExactly(23L);
+    }
+
+    @Test
+    @DisplayName("퇴장이 커밋되기 전에는 순위를 바꾸거나 알리지 않는다")
+    void quitWaitsForCommit() {
+        move(23, 0.02);
+        move(21, 0.01);
+        transaction.onCommit(() -> {
+            assertThat(leaderboardRepository.getTopUsers("room:1:leaderboard", 20)).containsExactly("21", "23");
+            verifyNoInteractions(messagingTemplate);
+        });
+
+        transaction.execute(() -> quit(21));
+
+        assertThat(rankedIds()).containsExactly(23L);
+    }
+
+    @Test
     @DisplayName("참가가 커밋되기 전에는 순위에 넣거나 알리지 않는다")
     void joinWaitsForCommit() {
         transaction.onCommit(() -> {
@@ -91,6 +151,44 @@ class RoomUserServiceImplLeaderboardTest {
         transaction.execute(this::join);
 
         assertThat(rankedIds()).containsExactly(NEW_MEMBER_ID);
+    }
+
+    @Test
+    @DisplayName("퇴장 커밋이 실패하면 순위는 그대로다")
+    void keepsRankingWhenQuitCommitFails() {
+        move(23, 0.02);
+        move(21, 0.0);
+        transaction.failOnCommit();
+
+        assertThatThrownBy(() -> transaction.execute(() -> quit(21)))
+                .isInstanceOf(TransactionSystemException.class);
+
+        assertThat(rankedIds()).containsExactly(21L, 23L);
+        assertThat(redisTemplate.hasKey("room:1:user:21")).isTrue();
+        assertThat(redisTemplate.hasKey("room:1:arrivalOrder")).isTrue();
+        verifyNoInteractions(messagingTemplate);
+    }
+
+    @Test
+    @DisplayName("DB에서 참가자를 지우지 못하면 순위는 그대로다")
+    void keepsRankingWhenDeleteFails() {
+        move(21, 0.01);
+        doThrow(new DataIntegrityViolationException("fk")).when(roomUserRepository).delete(any(RoomUser.class));
+
+        assertThatThrownBy(() -> transaction.execute(() -> quit(21)))
+                .isInstanceOf(DataIntegrityViolationException.class);
+
+        assertThat(rankedIds()).containsExactly(21L);
+        verifyNoInteractions(messagingTemplate);
+    }
+
+    @Test
+    @DisplayName("커밋 뒤 Redis 정리가 실패해도 퇴장은 성공한다")
+    void quitSucceedsWhenRedisCleanupFails() {
+        doThrow(new RuntimeException("redis down")).when(leaderboardRepository).removeUser(anyString(), anyString());
+        doThrow(new RuntimeException("redis down")).when(leaderboardRepository).deleteKeys(anyCollection());
+
+        assertThatCode(() -> transaction.execute(() -> quit(21))).doesNotThrowAnyException();
     }
 
     @Test
@@ -138,6 +236,12 @@ class RoomUserServiceImplLeaderboardTest {
         when(request.getUserId()).thenReturn(USER_ID);
         when(request.getNickname()).thenReturn("new-member");
         service.joinRoomByInviteCode(request);
+    }
+
+    private void quit(long roomUserId) {
+        RoomUser roomUser = RoomUser.builder().roomUserId(roomUserId).room(room).build();
+        when(roomUserRepository.findByRoom_RoomIdAndUser_UserId(ROOM_ID, USER_ID)).thenReturn(Optional.of(roomUser));
+        service.quitRoom(ROOM_ID, USER_ID);
     }
 
     private List<Long> rankedIds() {
