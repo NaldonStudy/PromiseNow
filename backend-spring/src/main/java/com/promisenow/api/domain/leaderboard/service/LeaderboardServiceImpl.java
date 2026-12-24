@@ -2,6 +2,7 @@ package com.promisenow.api.domain.leaderboard.service;
 
 import com.promisenow.api.domain.leaderboard.dto.PositionResponseDto;
 import com.promisenow.api.domain.leaderboard.dto.UserPositionDto;
+import com.promisenow.api.domain.leaderboard.repository.LeaderboardKeys;
 import com.promisenow.api.domain.leaderboard.repository.LeaderboardRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -19,9 +20,10 @@ public class LeaderboardServiceImpl implements LeaderboardService {
 
     @Override
     public double updateLeaderboard(long roomId, long roomUserId, double lat, double lng, boolean online, double goalLat, double goalLng) {
-        String userKey = "room:" + roomId + ":user:" + roomUserId;
-        String arrivalOrderKey = "room:" + roomId + ":arrivalOrder";
-        String leaderboardKey = "room:" + roomId + ":leaderboard";
+        String userKey = LeaderboardKeys.user(roomId, roomUserId);
+        String onlineKey = LeaderboardKeys.online(roomId, roomUserId);
+        String arrivalOrderKey = LeaderboardKeys.arrivalOrder(roomId);
+        String leaderboardKey = LeaderboardKeys.leaderboard(roomId);
         long now = System.currentTimeMillis();
 
         // Redis 연결 상태 확인
@@ -50,7 +52,6 @@ public class LeaderboardServiceImpl implements LeaderboardService {
 
         // 이미 도착한 유저는 위치/속도 등 갱신 중단, 온라인 상태 TTL만 갱신
         if (prevPosition.getArrived() != null && Boolean.parseBoolean(prevPosition.getArrived().toString())) {
-            String onlineKey = userKey + ":online";
             leaderboardRepository.setOnlineStatus(onlineKey, online, 60);
             return 0.0;
         }
@@ -87,7 +88,6 @@ public class LeaderboardServiceImpl implements LeaderboardService {
         leaderboardRepository.saveUserPosition(userKey, newPosition);
 
         // 온라인 상태 설정
-        String onlineKey = userKey + ":online";
         leaderboardRepository.setOnlineStatus(onlineKey, online, 60);
 
         // 도착한 경우 도착 순서 기록
@@ -103,7 +103,7 @@ public class LeaderboardServiceImpl implements LeaderboardService {
 
     @Override
     public List<PositionResponseDto> getLeaderboard(long roomId, double goalLat, double goalLng, int topN) {
-        String leaderboardKey = "room:" + roomId + ":leaderboard";
+        String leaderboardKey = LeaderboardKeys.leaderboard(roomId);
         
         // 전체 사용자 수 조회
         Long totalUsers = leaderboardRepository.getLeaderboardSize(leaderboardKey);
