@@ -8,6 +8,7 @@ export {
   useRoomDateRange,
   useRoomTitleCode,
   useUsersInRoom,
+  useUsersInRoomDetailed,
   useRoomUserInfo,
 } from './queries';
 

@@ -1,7 +1,9 @@
 package com.promisenow.api.domain.room.service;
 
+import com.promisenow.api.common.AfterCommit;
 import com.promisenow.api.common.AppException;
 import com.promisenow.api.common.ErrorCode;
+import com.promisenow.api.domain.leaderboard.service.LeaderboardService;
 import com.promisenow.api.domain.room.dto.RoomRequestDto.*;
 import com.promisenow.api.domain.room.dto.RoomResponseDto.*;
 import com.promisenow.api.domain.room.entity.Room;
@@ -28,6 +30,7 @@ public class RoomServiceImpl implements RoomService {
     private final RoomRepository roomRepository;
     private final RoomUserRepository roomUserRepository;
     private final UserRepository userRepository;
+    private final LeaderboardService leaderboardService;
 
     // 메서드로 묶어서 관리
     // 방을 찾지 못하면
@@ -103,6 +106,8 @@ public class RoomServiceImpl implements RoomService {
         }
 
         roomRepository.delete(room);
+
+        AfterCommit.run("삭제된 방의 리더보드 정리: roomId=" + roomId, () -> leaderboardService.removeRoom(roomId));
     }
 
     // 방제목 & 방참여코드 GET

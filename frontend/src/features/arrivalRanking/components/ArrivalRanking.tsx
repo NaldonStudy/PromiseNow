@@ -1,10 +1,12 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { MdDragHandle } from 'react-icons/md';
 import { useParams } from 'react-router-dom';
-import { useAppointment, useUsersInRoom } from '../../../hooks/queries';
+import { roomKeys, useAppointment, useUsersInRoomDetailed } from '../../../hooks/queries';
 import { useLeaderboard } from '../../../hooks/queries/leaderboard';
 import { useLeaderboardSocket } from '../../../hooks/socket/useLeaderboardSocket';
 import useMapStore from '../../map/map.store';
+import { findUnknownUserIds, toRankingItems } from '../toRankingItems';
 import ArrivalRankingItem from './ArrivalRankingItem';
 
 import type {
@@ -28,7 +30,9 @@ const ArrivalRanking = () => {
   const [isUpdating, setIsUpdating] = useState(false);
 
   // 방 참가자 정보 조회
-  const { data: users } = useUsersInRoom(parsedRoomId);
+  const queryClient = useQueryClient();
+  const { data: users } = useUsersInRoomDetailed(parsedRoomId);
+  const requestedUserIdsRef = useRef(new Set<number>());
 
   // 약속 정보 조회
   const { data: appointmentData, isLoading: isLoadingAppointment } = useAppointment(parsedRoomId);
@@ -72,6 +76,7 @@ const ArrivalRanking = () => {
             const current = newPositions[index];
             return (
               !current ||
+              prev.roomUserId !== current.roomUserId ||
               prev.lat !== current.lat ||
               prev.lng !== current.lng ||
               prev.online !== current.online ||
@@ -146,37 +151,25 @@ const ArrivalRanking = () => {
       usersLength: users?.length,
     });
 
-    if (!positions.length || !users) {
-      console.log('⚠️ 변환 조건 불만족:', { hasPositions: !!positions.length, hasUsers: !!users });
+    if (!users) {
+      console.log('⚠️ 변환 조건 불만족: 참가자 정보 없음');
       return;
     }
 
-    const items: ArrivalRankingItemType[] = positions.map((position, index) => {
-      console.log('👤 사용자 변환:', {
-        roomUserId: position.roomUserId,
-        online: position.online,
-        name: users[index]?.nickname,
-      });
-      // 현재는 roomUserId와 users 배열의 인덱스가 일치한다고 가정
-      // 실제로는 users 배열에 roomUserId 정보가 포함되어야 함
-      const user = users[index] || null;
-
-      return {
-        rank: index + 1,
-        roomUserId: position.roomUserId,
-        name: user?.nickname || '알 수 없음',
-        imgUrl: user?.profileImage || undefined,
-        progress: Math.round(position.progress),
-        distance: Number(position.distance.toFixed(1)),
-        speed: Number(position.velocity.toFixed(1)),
-        arrived: position.arrived,
-        online: position.online,
-        estimatedArrivalMinutes: position.estimatedArrivalMinutes,
-      };
-    });
-
-    setRankingItems(items);
+    setRankingItems(toRankingItems(positions, users));
   }, [positions, users]);
+
+  // 순위에 모르는 사용자가 있으면 참가자 목록을 다시 받는다 (사용자마다 한 번만)
+  useEffect(() => {
+    if (!users) return;
+
+    const requestedIds = requestedUserIdsRef.current;
+    const idsToFetch = findUnknownUserIds(positions, users).filter((id) => !requestedIds.has(id));
+    if (!idsToFetch.length) return;
+
+    idsToFetch.forEach((id) => requestedIds.add(id));
+    queryClient.invalidateQueries({ queryKey: roomKeys.usersDetailed(parsedRoomId) });
+  }, [positions, users, parsedRoomId, queryClient]);
 
   const handleMouseDown = (e: React.MouseEvent) => {
     const startY = e.clientY;

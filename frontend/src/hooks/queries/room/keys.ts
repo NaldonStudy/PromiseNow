@@ -10,6 +10,7 @@ export const roomKeys = {
   dateRange: (roomId: number) => [...roomKeys.detail(roomId), 'date-range'] as const,
   titleCode: (roomId: number) => [...roomKeys.detail(roomId), 'title-code'] as const,
   users: (roomId: number) => [...roomKeys.detail(roomId), 'users'] as const,
+  usersDetailed: (roomId: number) => [...roomKeys.users(roomId), 'detailed'] as const,
   myInfo: (roomId: number, userId: number) =>
     [...roomKeys.detail(roomId), 'my-info', userId] as const,
 };
