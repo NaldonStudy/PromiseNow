@@ -9,3 +9,5 @@ backend.pid
 .env.local
 backend-spring/.env
 backend-webrtc/.env
+# Dev certificates: generate locally, never commit
+backend-webrtc/certs/
