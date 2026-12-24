@@ -1,5 +1,6 @@
 package com.promisenow.api.domain.room.service;
 
+import com.promisenow.api.common.AfterCommit;
 import com.promisenow.api.common.AppException;
 import com.promisenow.api.common.ErrorCode;
 import com.promisenow.api.common.FileUploadConstants;
@@ -58,6 +59,28 @@ public class RoomUserServiceImpl implements RoomUserService {
                 .orElseThrow(() -> new AppException(ErrorCode.ROOM_USER_NOT_FOUND));
     }
 
+    // DB 커밋 뒤에 순위를 바꾸고, 바뀐 순위를 방 참가자들에게 WebSocket으로 전송
+    private void updateRankingAfterCommit(Room room, String description, Runnable rankingChange) {
+        long roomId = room.getRoomId();
+        Double locationLat = room.getLocationLat();
+        Double locationLng = room.getLocationLng();
+
+        AfterCommit.run(description + ": roomId=" + roomId, () -> {
+            rankingChange.run();
+
+            if (locationLat == null || locationLng == null) {
+                return;
+            }
+            List<PositionResponseDto> currentLeaderboard = leaderboardService.getLeaderboard(
+                    roomId,
+                    locationLat,
+                    locationLng,
+                    100 // 충분히 큰 수로 설정
+            );
+            messagingTemplate.convertAndSend("/topic/leaderboard/" + roomId, currentLeaderboard);
+        });
+    }
+
     // 방에 초대코드로 참가
     @Override
     public JoinInfoResponse joinRoomByInviteCode(JoinRequest request) {
@@ -86,30 +109,11 @@ public class RoomUserServiceImpl implements RoomUserService {
         roomUserRepository.save(roomUser);
 
 
-        // 위치를 보내기 전까지 리더보드 맨 아래에 배치
-        leaderboardRepository.addToLeaderboard(LeaderboardKeys.leaderboard(room.getRoomId()),
-                String.valueOf(roomUser.getRoomUserId()), LeaderboardScore.NOT_STARTED);
-
-        // 새로운 사용자 참가 시 기존 사용자들에게 실시간 알림
-        try {
-            if (room.getLocationLat() != null && room.getLocationLng() != null) {
-                // 현재 리더보드 상태를 조회하여 모든 사용자에게 브로드캐스트
-                List<PositionResponseDto> currentLeaderboard = leaderboardService.getLeaderboard(
-                        room.getRoomId(),
-                        room.getLocationLat(),
-                        room.getLocationLng(),
-                        100 // 충분히 큰 수로 설정
-                );
-                
-                // WebSocket으로 기존 사용자들에게 새로운 리더보드 상태 전송
-                messagingTemplate.convertAndSend("/topic/leaderboard/" + room.getRoomId(), currentLeaderboard);
-                
-                log.info("새로운 사용자 참가 알림 전송: roomId={}, roomUserId={}, nickname={}",
-                        room.getRoomId(), roomUser.getRoomUserId(), request.getNickname());
-            }
-        } catch (Exception e) {
-            log.error("❌ 새로운 사용자 참가 알림 전송 실패", e);
-        }
+        // 위치를 보내기 전까지 리더보드 맨 아래에 배치하고 기존 사용자들에게 알림
+        long roomUserId = roomUser.getRoomUserId();
+        updateRankingAfterCommit(room, "참가자 순위 추가", () ->
+                leaderboardRepository.addToLeaderboard(LeaderboardKeys.leaderboard(room.getRoomId()),
+                        String.valueOf(roomUserId), LeaderboardScore.NOT_STARTED));
 
         return new JoinInfoResponse(
                 room.getRoomId(),

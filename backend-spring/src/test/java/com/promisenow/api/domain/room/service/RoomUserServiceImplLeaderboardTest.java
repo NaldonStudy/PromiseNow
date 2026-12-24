@@ -19,6 +19,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.data.redis.core.RedisTemplate;
+import org.springframework.messaging.MessageDeliveryException;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -26,11 +27,17 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyDouble;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /** 방 참가와 퇴장이 도착 순위에 반영되는지 검증한다. 목적지는 (0, 0)이다. */
@@ -71,6 +78,46 @@ class RoomUserServiceImplLeaderboardTest {
 
         assertThat(rankedIds()).containsExactly(23L, 21L, NEW_MEMBER_ID);
         assertThat(broadcastIds()).containsExactly(23L, 21L, NEW_MEMBER_ID);
+    }
+
+    @Test
+    @DisplayName("참가가 커밋되기 전에는 순위에 넣거나 알리지 않는다")
+    void joinWaitsForCommit() {
+        transaction.onCommit(() -> {
+            assertThat(redisTemplate.hasKey("room:1:leaderboard")).isFalse();
+            verifyNoInteractions(messagingTemplate);
+        });
+
+        transaction.execute(this::join);
+
+        assertThat(rankedIds()).containsExactly(NEW_MEMBER_ID);
+    }
+
+    @Test
+    @DisplayName("커밋 뒤 Redis 추가가 실패해도 참가는 성공한다")
+    void joinSucceedsWhenRedisAddFails() {
+        doThrow(new RuntimeException("redis down")).when(leaderboardRepository)
+                .addToLeaderboard(anyString(), anyString(), anyDouble());
+
+        assertThatCode(() -> transaction.execute(this::join)).doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("순위 조회가 실패해도 트랜잭션이 롤백되지 않는다")
+    void doesNotRollBackWhenRankingQueryFails() {
+        doThrow(new RuntimeException("redis down")).when(leaderboardRepository).getTopUsers(anyString(), anyInt());
+
+        assertThatCode(() -> transaction.execute(this::join)).doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("순위 전송이 실패해도 참가는 성공한다")
+    void joinSucceedsWhenBroadcastFails() {
+        doThrow(new MessageDeliveryException("broker down")).when(messagingTemplate)
+                .convertAndSend(anyString(), any(Object.class));
+
+        assertThatCode(() -> transaction.execute(this::join)).doesNotThrowAnyException();
+        assertThat(rankedIds()).containsExactly(NEW_MEMBER_ID);
     }
 
     private void move(long roomUserId, double currentLng) {
