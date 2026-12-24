@@ -5,7 +5,11 @@ import {
   getRoomDateRange,
   getRoomTitleAndCode,
 } from '../../../apis/room/room.api';
-import { getRoomUserInfo, getUsersInRoom } from '../../../apis/room/roomuser.api';
+import {
+  getRoomUserInfo,
+  getUsersInRoom,
+  getUsersInRoomDetailed,
+} from '../../../apis/room/roomuser.api';
 import type {
   AppointmentResponse,
   DateRangeResponse,
@@ -13,6 +17,7 @@ import type {
   TitleCodeResponse,
 } from '../../../apis/room/room.types';
 import type {
+  GetUsersInRoomDetailedResponse,
   GetUsersInRoomResponse,
   RoomUserInfoResponse,
 } from '../../../apis/room/roomuser.types';
@@ -77,6 +82,19 @@ export const useUsersInRoom = (roomId: number) => {
     queryFn: async () => {
       const result = await getUsersInRoom(roomId);
       if (result === null) throw new Error('참가자 목록 조회 실패');
+      return result;
+    },
+    enabled: !!roomId,
+  });
+};
+
+// 방 참가자 상세 목록 조회 (roomUserId 포함)
+export const useUsersInRoomDetailed = (roomId: number) => {
+  return useQuery<GetUsersInRoomDetailedResponse>({
+    queryKey: roomKeys.usersDetailed(roomId),
+    queryFn: async () => {
+      const result = await getUsersInRoomDetailed(roomId);
+      if (result === null) throw new Error('참가자 상세 목록 조회 실패');
       return result;
     },
     enabled: !!roomId,
