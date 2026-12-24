@@ -24,7 +24,7 @@ public class LeaderboardServiceImpl implements LeaderboardService {
         String onlineKey = LeaderboardKeys.online(roomId, roomUserId);
         String arrivalOrderKey = LeaderboardKeys.arrivalOrder(roomId);
         String leaderboardKey = LeaderboardKeys.leaderboard(roomId);
-        long now = System.currentTimeMillis();
+        long now = currentTimeMillis();
 
         // Redis 연결 상태 확인
         if (!leaderboardRepository.testConnection()) {
@@ -95,8 +95,9 @@ public class LeaderboardServiceImpl implements LeaderboardService {
             leaderboardRepository.addToArrivalOrder(arrivalOrderKey, String.valueOf(roomUserId), now);
         }
 
-        // 리더보드에 추가
-        leaderboardRepository.addToLeaderboard(leaderboardKey, String.valueOf(roomUserId), progress);
+        // 리더보드에 추가 (도착자는 도착 시각, 이동 중이면 진행률 기준)
+        double score = arrived ? LeaderboardScore.arrived(now) : LeaderboardScore.moving(progress);
+        leaderboardRepository.addToLeaderboard(leaderboardKey, String.valueOf(roomUserId), score);
 
         return velocity;
     }
@@ -114,18 +115,18 @@ public class LeaderboardServiceImpl implements LeaderboardService {
         // 실제 조회할 사용자 수 결정 (전체 사용자 수와 요청된 topN 중 작은 값)
         int actualTopN = Math.min(totalUsers.intValue(), topN);
         
-        // 상위 사용자 ID 목록 조회
-        Set<Object> roomUserIds = leaderboardRepository.getTopUsers(leaderboardKey, actualTopN);
+        // 상위 사용자 ID 목록 조회 (순위 순서이며, 응답 배열의 순서가 곧 순위다)
+        List<String> roomUserIds = leaderboardRepository.getTopUsers(leaderboardKey, actualTopN);
         if (roomUserIds == null || roomUserIds.isEmpty()) {
             return new ArrayList<>();
         }
 
         List<PositionResponseDto> positions = new ArrayList<>();
         
-        for (Object roomUserIdObj : roomUserIds) {
-            String roomUserId = roomUserIdObj.toString();
-            String userKey = "room:" + roomId + ":user:" + roomUserId;
-            String onlineKey = userKey + ":online";
+        for (String member : roomUserIds) {
+            long roomUserId = Long.parseLong(member);
+            String userKey = LeaderboardKeys.user(roomId, roomUserId);
+            String onlineKey = LeaderboardKeys.online(roomId, roomUserId);
 
             // 온라인 상태 확인 (오프라인도 포함)
             boolean isOnline = leaderboardRepository.isOnline(onlineKey);
@@ -136,7 +137,7 @@ public class LeaderboardServiceImpl implements LeaderboardService {
             }
 
             PositionResponseDto dto = new PositionResponseDto();
-            dto.setRoomUserId(Long.parseLong(roomUserId));
+            dto.setRoomUserId(roomUserId);
             dto.setLat(userInfo.getLat() != null ? userInfo.getLat() : 0);
             dto.setLng(userInfo.getLng() != null ? userInfo.getLng() : 0);
             dto.setVelocity(userInfo.getVelocity() != null ? userInfo.getVelocity() : 0);
@@ -149,6 +150,11 @@ public class LeaderboardServiceImpl implements LeaderboardService {
         }
 
         return positions;
+    }
+
+    // 테스트에서 시각을 정할 수 있게 분리
+    long currentTimeMillis() {
+        return System.currentTimeMillis();
     }
 
     // 하버사인 공식으로 두 좌표 간 거리(km) 계산

@@ -13,7 +13,9 @@ import com.promisenow.api.domain.room.repository.RoomRepository;
 import com.promisenow.api.domain.room.repository.RoomUserRepository;
 import com.promisenow.api.domain.user.entity.User;
 import com.promisenow.api.domain.user.repository.UserRepository;
+import com.promisenow.api.domain.leaderboard.repository.LeaderboardKeys;
 import com.promisenow.api.domain.leaderboard.repository.LeaderboardRepository;
+import com.promisenow.api.domain.leaderboard.service.LeaderboardScore;
 import com.promisenow.api.domain.leaderboard.service.LeaderboardService;
 import com.promisenow.api.domain.leaderboard.dto.PositionResponseDto;
 import lombok.RequiredArgsConstructor;
@@ -84,9 +86,9 @@ public class RoomUserServiceImpl implements RoomUserService {
         roomUserRepository.save(roomUser);
 
 
-        // 방 참가 시 리더보드에 초기 점수로 추가 (매우 높은 점수로 설정하여 하위권에 배치)
-        String leaderboardKey = "room:" + room.getRoomId() + ":leaderboard";
-        leaderboardRepository.addToLeaderboard(leaderboardKey, String.valueOf(roomUser.getRoomUserId()), 999999.0);
+        // 위치를 보내기 전까지 리더보드 맨 아래에 배치
+        leaderboardRepository.addToLeaderboard(LeaderboardKeys.leaderboard(room.getRoomId()),
+                String.valueOf(roomUser.getRoomUserId()), LeaderboardScore.NOT_STARTED);
 
         // 새로운 사용자 참가 시 기존 사용자들에게 실시간 알림
         try {

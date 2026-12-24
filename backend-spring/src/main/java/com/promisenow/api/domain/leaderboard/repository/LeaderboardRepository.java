@@ -1,7 +1,7 @@
 package com.promisenow.api.domain.leaderboard.repository;
 
 import com.promisenow.api.domain.leaderboard.dto.UserPositionDto;
-import java.util.Set;
+import java.util.List;
 
 public interface LeaderboardRepository {
     
@@ -36,9 +36,9 @@ public interface LeaderboardRepository {
     void addToArrivalOrder(String arrivalOrderKey, String roomUserId, long timestamp);
     
     /**
-     * 리더보드 상위 N명 조회
+     * 리더보드 상위 N명 조회 (점수가 높은 순)
      */
-    Set<Object> getTopUsers(String leaderboardKey, int topN);
+    List<String> getTopUsers(String leaderboardKey, int topN);
     
     /**
      * 리더보드 크기 조회

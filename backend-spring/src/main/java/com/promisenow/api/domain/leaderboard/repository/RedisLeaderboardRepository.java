@@ -7,7 +7,8 @@ import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Repository;
 
 import java.time.Duration;
-import java.util.HashSet;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -94,10 +95,10 @@ public class RedisLeaderboardRepository implements LeaderboardRepository {
     }
     
     @Override
-    public Set<Object> getTopUsers(String leaderboardKey, int topN) {
+    public List<String> getTopUsers(String leaderboardKey, int topN) {
         try {
-            Set<String> topUsers = redisTemplate.opsForZSet().range(leaderboardKey, 0, topN - 1);
-            Set<Object> result = topUsers != null ? new HashSet<>(topUsers) : new HashSet<>();
+            Set<String> topUsers = redisTemplate.opsForZSet().reverseRange(leaderboardKey, 0, topN - 1);
+            List<String> result = topUsers != null ? new ArrayList<>(topUsers) : new ArrayList<>();
             log.debug("리더보드 상위 사용자 조회 완료: leaderboardKey={}, topN={}, resultSize={}", leaderboardKey, topN, result.size());
             return result;
         } catch (Exception e) {
